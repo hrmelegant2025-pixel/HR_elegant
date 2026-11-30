@@ -1,0 +1,49 @@
+name: Deploy to Firebase (Hosting, Firestore & Storage)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  deploy_firebase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Firebase service account secret
+        id: check_secret
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Firebase auto-deploy: add the FIREBASE_SERVICE_ACCOUNT secret in GitHub Settings -> Secrets -> Actions."
+          fi
+
+      - name: Setup Node.js
+        if: steps.check_secret.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Write service account key
+        if: steps.check_secret.outputs.configured == 'true'
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/firebase-sa.json"
+
+      - name: Deploy Hosting, Firestore Rules & Storage Rules to hreis-9c806
+        if: steps.check_secret.outputs.configured == 'true'
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+        run: |
+          npx --yes firebase-tools deploy --project hreis-9c806 --only hosting,firestore,storage --non-interactive
+
+      - name: Cleanup service account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
