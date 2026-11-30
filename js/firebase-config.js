@@ -1,12 +1,12 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+/**
+ * HR Elegant — Firebase Configuration (Browser ES Module)
+ *
+ * Connected to Firebase project: hreis-9c806
+ * Note: Firebase SDK modules are loaded directly via CDN ESM inside js/store.js
+ * so this site runs directly on GitHub Pages and Firebase Hosting without a build step.
+ */
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
+export const REPO_FIREBASE_CONFIG = {
   apiKey: "AIzaSyDxW6y9YzrPK0hSl2LcHOQReJVZP9loZXo",
   authDomain: "hreis-9c806.firebaseapp.com",
   databaseURL: "https://hreis-9c806-default-rtdb.firebaseio.com",
@@ -17,6 +17,53 @@ const firebaseConfig = {
   measurementId: "G-BBCPP0476G"
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+const RUNTIME_CONFIG_KEY = "hr_elegant_firebase_config_v1";
+
+export function getActiveFirebaseConfig() {
+  if (isValidFirebaseConfig(REPO_FIREBASE_CONFIG)) {
+    return { config: REPO_FIREBASE_CONFIG, source: "repo" };
+  }
+  try {
+    const saved = localStorage.getItem(RUNTIME_CONFIG_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (isValidFirebaseConfig(parsed)) {
+        return { config: parsed, source: "local" };
+      }
+    }
+  } catch {
+    // Ignore malformed localStorage entries
+  }
+  return { config: null, source: "none" };
+}
+
+export function saveRuntimeFirebaseConfig(config) {
+  if (!isValidFirebaseConfig(config)) {
+    throw new Error("Invalid Firebase config: apiKey, authDomain, and projectId are required.");
+  }
+  localStorage.setItem(RUNTIME_CONFIG_KEY, JSON.stringify({
+    apiKey: String(config.apiKey || "").trim(),
+    authDomain: String(config.authDomain || "").trim(),
+    databaseURL: String(config.databaseURL || "").trim(),
+    projectId: String(config.projectId || "").trim(),
+    storageBucket: String(config.storageBucket || "").trim(),
+    messagingSenderId: String(config.messagingSenderId || "").trim(),
+    appId: String(config.appId || "").trim(),
+    measurementId: String(config.measurementId || "").trim()
+  }));
+}
+
+export function clearRuntimeFirebaseConfig() {
+  localStorage.removeItem(RUNTIME_CONFIG_KEY);
+}
+
+export function isValidFirebaseConfig(cfg) {
+  return Boolean(
+    cfg &&
+    typeof cfg === "object" &&
+    cfg.apiKey &&
+    cfg.authDomain &&
+    cfg.projectId &&
+    !String(cfg.apiKey).startsWith("YOUR_")
+  );
+}
