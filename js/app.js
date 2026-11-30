@@ -408,8 +408,20 @@ document.addEventListener("input", (e) => {
   }
 });
 
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   const target = e.target;
+  if (target.dataset.action === "change-user-role") {
+    const uid = target.dataset.uid;
+    if (uid && can(lastSnap.user, "manageSettings")) {
+      try {
+        await store.updateUserRole(uid, target.value);
+        showToast(t("toastUpdated"), "success");
+      } catch (err) {
+        showToast(err.message || "Failed to update role", "error");
+      }
+    }
+    return;
+  }
   if (target.dataset.filter) {
     ui[target.dataset.filter] = target.value;
     renderAll();

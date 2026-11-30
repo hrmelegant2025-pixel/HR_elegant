@@ -85,14 +85,16 @@ export function can(user, perm) {
 class DocumentControlStore {
   constructor() {
     this.mode = "demo"; // 'demo' | 'firebase'
+    this.firebaseReady = false;
     this.firebaseConfigSource = "none";
     this.projectId = "";
     this.user = null;
-    this.state = createSeedData();
+    this.state = { ...createSeedData(), users: [] };
     this.listeners = new Set();
 
     // Firebase SDK handles (loaded lazily only when configured)
     this.fb = null;
+    this._pendingDisplayName = "";
     this.unsubscribes = [];
   }
 
@@ -114,6 +116,7 @@ class DocumentControlStore {
   getSnapshot() {
     return {
       mode: this.mode,
+      firebaseReady: this.firebaseReady,
       projectId: this.projectId,
       firebaseConfigSource: this.firebaseConfigSource,
       user: this.user,
@@ -127,9 +130,10 @@ class DocumentControlStore {
 
     if (config) {
       try {
-        await this._initFirebase(config);
-        this.mode = "firebase";
         this.projectId = config.projectId;
+        await this._initFirebase(config);
+        this.firebaseReady = true;
+        this.mode = "firebase";
         this.emit();
         return;
       } catch (err) {
@@ -137,32 +141,34 @@ class DocumentControlStore {
       }
     }
 
-    this._initDemo();
+    this._initDemo(true);
     this.emit();
   }
 
-  _initDemo() {
+  _initDemo(restoreSavedUser = false) {
     this.mode = "demo";
-    this.projectId = "";
     try {
       const raw = localStorage.getItem(DEMO_DATA_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.staff)) {
-          this.state = { ...createSeedData(), ...parsed };
+          this.state = { ...createSeedData(), ...parsed, users: [] };
         }
       } else {
+        this.state = { ...createSeedData(), users: [] };
         this._persistDemo();
       }
-      const savedUser = localStorage.getItem(DEMO_USER_KEY);
-      if (savedUser) {
-        const parsedUser = JSON.parse(savedUser);
-        if (parsedUser && parsedUser.role) {
-          this.user = parsedUser;
+      if (restoreSavedUser) {
+        const savedUser = localStorage.getItem(DEMO_USER_KEY);
+        if (savedUser) {
+          const parsedUser = JSON.parse(savedUser);
+          if (parsedUser && parsedUser.role) {
+            this.user = parsedUser;
+          }
         }
       }
     } catch {
-      this.state = createSeedData();
+      this.state = { ...createSeedData(), users: [] };
     }
   }
 
@@ -196,9 +202,10 @@ class DocumentControlStore {
       authMod.onAuthStateChanged(auth, async (fbUser) => {
         this._clearRealtimeListeners();
         if (fbUser) {
+          this.mode = "firebase";
           this.user = await this._resolveFirebaseUserProfile(fbUser);
           this._attachFirestoreListeners();
-        } else {
+        } else if (this.mode === "firebase") {
           this.user = null;
         }
         this.emit();
@@ -214,12 +221,15 @@ class DocumentControlStore {
     const { db, fsMod } = this.fb;
     const userRef = fsMod.doc(db, "users", fbUser.uid);
     const snap = await fsMod.getDoc(userRef);
+    const preferredName = this._pendingDisplayName || fbUser.displayName || fbUser.email?.split("@")[0] || "School User";
+    this._pendingDisplayName = "";
+
     if (snap.exists()) {
       const data = snap.data();
       return {
         uid: fbUser.uid,
         email: fbUser.email || data.email || "",
-        name: data.name || fbUser.displayName || fbUser.email?.split("@")[0] || "Staff",
+        name: data.name || preferredName,
         role: data.role || "staff"
       };
     }
@@ -230,7 +240,7 @@ class DocumentControlStore {
     const profile = {
       uid: fbUser.uid,
       email: fbUser.email || "",
-      name: fbUser.displayName || fbUser.email?.split("@")[0] || "School User",
+      name: preferredName,
       role: assignedRole,
       createdAt: new Date().toISOString()
     };
@@ -251,7 +261,7 @@ class DocumentControlStore {
 
   _attachFirestoreListeners() {
     const { db, fsMod } = this.fb;
-    const collections = ["staff", "hrDocuments", "correspondence", "policies", "auditLogs"];
+    const collections = ["staff", "hrDocuments", "correspondence", "policies", "auditLogs", "users"];
 
     for (const colName of collections) {
       const q = colName === "auditLogs"
@@ -262,6 +272,13 @@ class DocumentControlStore {
         q,
         (snapshot) => {
           this.state[colName] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          // Keep current user's role synchronized if Principal updates it
+          if (colName === "users" && this.user) {
+            const selfProfile = this.state.users.find((u) => u.uid === this.user.uid || u.id === this.user.uid);
+            if (selfProfile && selfProfile.role !== this.user.role) {
+              this.user = { ...this.user, role: selfProfile.role, name: selfProfile.name || this.user.name };
+            }
+          }
           this.emit();
         },
         (err) => {
@@ -287,6 +304,8 @@ class DocumentControlStore {
   /* ---------------- Auth Actions ---------------- */
 
   signInDemo(roleKey = "principal") {
+    this._clearRealtimeListeners();
+    this._initDemo(false);
     const demoUser = DEMO_USERS[roleKey] || DEMO_USERS.principal;
     this.user = { ...demoUser };
     try {
@@ -298,24 +317,39 @@ class DocumentControlStore {
   }
 
   async signInFirebase(email, password) {
-    if (this.mode !== "firebase" || !this.fb) {
+    if (!this.firebaseReady || !this.fb) {
       throw new Error("Firebase is not connected.");
     }
+    this.mode = "firebase";
     const { auth, authMod } = this.fb;
     await authMod.signInWithEmailAndPassword(auth, email, password);
   }
 
   async registerFirebase(fullName, email, password) {
-    if (this.mode !== "firebase" || !this.fb) {
+    if (!this.firebaseReady || !this.fb) {
       throw new Error("Firebase is not connected.");
     }
+    this.mode = "firebase";
+    this._pendingDisplayName = fullName || "";
     const { auth, authMod } = this.fb;
     const cred = await authMod.createUserWithEmailAndPassword(auth, email, password);
     if (fullName) {
       await authMod.updateProfile(cred.user, { displayName: fullName });
     }
-    this.user = await this._resolveFirebaseUserProfile(cred.user);
-    this.emit();
+  }
+
+  async updateUserRole(uid, role) {
+    if (this.mode !== "firebase" || !this.fb) return;
+    const { db, fsMod } = this.fb;
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), { role }, { merge: true });
+    await this.logAudit({
+      targetId: uid,
+      targetType: "users",
+      targetRef: uid.slice(0, 8),
+      targetTitle: `User Role → ${role}`,
+      action: "Updated User Role",
+      note: `Assigned role: ${role}`
+    });
   }
 
   async signOut() {
@@ -324,6 +358,9 @@ class DocumentControlStore {
       await this.fb.authMod.signOut(this.fb.auth);
     }
     this.user = null;
+    if (this.firebaseReady) {
+      this.mode = "firebase";
+    }
     try {
       localStorage.removeItem(DEMO_USER_KEY);
     } catch {

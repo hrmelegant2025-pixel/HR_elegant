@@ -86,7 +86,7 @@ function renderLangToggle() {
    ========================================================================== */
 
 export function renderAuthScreen(snap, ui) {
-  const authTab = ui.authTab || (snap.mode === "firebase" ? "firebase" : "demo");
+  const authTab = ui.authTab || (snap.firebaseReady ? "firebase" : "demo");
   const isRegister = Boolean(ui.authRegisterMode);
 
   return `
@@ -125,11 +125,11 @@ export function renderAuthScreen(snap, ui) {
           <p class="auth-card-subtitle">${escapeHtml(t("authSignInSub"))}</p>
 
           <div class="auth-mode-tabs">
-            <button type="button" class="auth-mode-tab ${authTab === "demo" ? "active" : ""}" data-action="auth-tab" data-tab="demo">
-              ${escapeHtml(t("tabDemoMode"))}
-            </button>
             <button type="button" class="auth-mode-tab ${authTab === "firebase" ? "active" : ""}" data-action="auth-tab" data-tab="firebase">
               ${escapeHtml(t("tabFirebaseAuth"))}
+            </button>
+            <button type="button" class="auth-mode-tab ${authTab === "demo" ? "active" : ""}" data-action="auth-tab" data-tab="demo">
+              ${escapeHtml(t("tabDemoMode"))}
             </button>
           </div>
 
@@ -153,7 +153,7 @@ export function renderAuthScreen(snap, ui) {
                     .join("")}
                 </div>
               `
-              : snap.mode !== "firebase"
+              : !snap.firebaseReady
               ? `
                 <div class="info-banner warn">
                   <div>${escapeHtml(t("firebaseNotConnectedNote"))}</div>
@@ -1150,6 +1150,59 @@ function renderSettingsView(snap) {
             </form>
           </div>
         </div>
+
+        ${
+          snap.mode === "firebase" && (snap.users || []).length > 0
+            ? `
+              <div class="surface-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">Registered School Accounts (${snap.users.length})</div>
+                    <div class="card-subtitle">Principals can assign roles directly to registered staff accounts</div>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>User</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${snap.users
+                        .map(
+                          (u) => `
+                          <tr>
+                            <td class="cell-primary">${escapeHtml(u.name || "User")}</td>
+                            <td class="cell-secondary">${escapeHtml(u.email || "")}</td>
+                            <td>
+                              ${
+                                can(snap.user, "manageSettings")
+                                  ? `
+                                    <select class="filter-select" data-action="change-user-role" data-uid="${escapeHtml(u.uid || u.id)}">
+                                      ${["principal", "hr_manager", "admin_officer", "staff"]
+                                        .map(
+                                          (r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${escapeHtml(t(`role_${r}`))}</option>`
+                                        )
+                                        .join("")}
+                                    </select>
+                                  `
+                                  : `<span class="badge badge-info">${escapeHtml(t(`role_${u.role || "staff"}`))}</span>`
+                              }
+                            </td>
+                          </tr>
+                        `
+                        )
+                        .join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `
+            : ""
+        }
 
         <div class="surface-card">
           <div class="card-header">

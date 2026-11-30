@@ -13,12 +13,13 @@
  */
 
 export const REPO_FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyDxW6y9YzrPK0hSl2LcHOQReJVZP9loZXo",
+  authDomain: "hreis-9c806.firebaseapp.com",
+  projectId: "hreis-9c806",
+  storageBucket: "hreis-9c806.firebasestorage.app",
+  messagingSenderId: "136222997575",
+  appId: "1:136222997575:web:43e743788f1d6b4b5b4562",
+  measurementId: "G-BBCPP0476G"
 };
 
 const RUNTIME_CONFIG_KEY = "hr_elegant_firebase_config_v1";
