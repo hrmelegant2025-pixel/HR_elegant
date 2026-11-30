@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isPrincipal() {
+      return isSignedIn() && userRole() == 'principal';
+    }
+
+    function isHR() {
+      return isSignedIn() && (userRole() == 'principal' || userRole() == 'hr_manager');
+    }
+
+    function isAdminOrHR() {
+      return isSignedIn() && (
+        userRole() == 'principal' ||
+        userRole() == 'hr_manager' ||
+        userRole() == 'admin_officer'
+      );
+    }
+
+    // User profiles & roles
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      // Users can create their own initial profile (app assigns 'principal' to first user, 'staff' thereafter)
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      // Only Principal can update roles
+      allow update, delete: if isPrincipal();
+    }
+
+    // School Profile & Prefix Settings
+    match /meta/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isPrincipal();
+    }
+
+    // HR Staff Directory
+    match /staff/{staffId} {
+      allow read: if isSignedIn();
+      allow create, update: if isHR();
+      allow delete: if isPrincipal();
+    }
+
+    // HR Staff Controlled Documents (Contracts, Licenses, Visas, IDs)
+    match /hrDocuments/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isHR();
+      allow delete: if isHR();
+    }
+
+    // Admin Correspondence (Incoming / Outgoing Letters, Memos, Circulars)
+    match /correspondence/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdminOrHR();
+      allow delete: if isHR();
+    }
+
+    // Policies, SOPs & Templates Library
+    match /policies/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdminOrHR();
+      allow delete: if isHR();
+    }
+
+    // Immutable Audit Trail (Append-only — cannot be modified or deleted by users)
+    match /auditLogs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
+  }
+}
