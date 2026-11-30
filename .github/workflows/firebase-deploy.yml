@@ -37,12 +37,20 @@ jobs:
         run: |
           printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/firebase-sa.json"
 
-      - name: Deploy Hosting, Firestore Rules & Storage Rules to hreis-9c806
+      - name: Deploy Firebase Hosting (hreis-9c806)
         if: steps.check_secret.outputs.configured == 'true'
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
         run: |
-          npx --yes firebase-tools deploy --project hreis-9c806 --only hosting,firestore,storage --non-interactive
+          npx --yes firebase-tools deploy --project hreis-9c806 --only hosting --non-interactive
+
+      - name: Deploy Firestore & Storage Rules (if enabled)
+        if: steps.check_secret.outputs.configured == 'true'
+        continue-on-error: true
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+        run: |
+          npx --yes firebase-tools deploy --project hreis-9c806 --only firestore,storage --non-interactive
 
       - name: Cleanup service account key
         if: always()
